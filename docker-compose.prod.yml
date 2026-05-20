@@ -1,0 +1,31 @@
+# Production overrides — use: docker compose -f docker-compose.yml -f docker-compose.prod.yml up -d
+services:
+  api:
+    environment:
+      NODE_ENV: production
+      COOKIE_SECURE: "true"
+      RUN_SEED: "false"
+      LOG_LEVEL: warn
+    deploy:
+      resources:
+        limits:
+          cpus: "1"
+          memory: 512M
+
+  worker:
+    environment:
+      NODE_ENV: production
+      LOG_LEVEL: warn
+    deploy:
+      resources:
+        limits:
+          cpus: "0.5"
+          memory: 256M
+
+  postgres:
+    ports: []
+    environment:
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD}
+
+  redis:
+    ports: []

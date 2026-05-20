@@ -1,0 +1,106 @@
+# Travel Booking API — full stack (PostgreSQL + Redis + API + Worker)
+# Usage:
+#   docker compose up --build
+#   docker compose up --build -d
+#   docker compose logs -f api
+
+services:
+  postgres:
+    image: postgres:16-alpine
+    container_name: travel-postgres
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: postgres
+      POSTGRES_DB: travel_booking
+    ports:
+      - "5432:5432"
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres -d travel_booking"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+      start_period: 10s
+
+  redis:
+    image: redis:7-alpine
+    container_name: travel-redis
+    restart: unless-stopped
+    command: redis-server --appendonly yes
+    ports:
+      - "6379:6379"
+    volumes:
+      - redis_data:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+  api:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: travel-api
+    restart: unless-stopped
+    ports:
+      - "3000:3000"
+    environment: &app-env
+      NODE_ENV: development
+      PORT: 3000
+      API_PREFIX: /api/v1
+      DATABASE_URL: postgresql://postgres:postgres@postgres:5432/travel_booking?schema=public
+      REDIS_URL: redis://redis:6379
+      JWT_ACCESS_SECRET: docker-dev-access-secret-min-32-chars!!
+      JWT_REFRESH_SECRET: docker-dev-refresh-secret-min-32-chars!
+      JWT_ACCESS_EXPIRES_IN: 15m
+      JWT_REFRESH_EXPIRES_IN: 7d
+      COOKIE_SECURE: "false"
+      CORS_ORIGINS: http://localhost:3000,http://localhost:5173
+      RATE_LIMIT_WINDOW_MS: "900000"
+      RATE_LIMIT_MAX: "200"
+      CACHE_TOUR_TTL: "300"
+      CACHE_SEARCH_TTL: "120"
+      BOOKING_REMINDER_DELAY_MS: "60000"
+      PAYMENT_MOCK_FAILURE_RATE: "0.1"
+      WS_PATH: /ws
+      LOG_LEVEL: info
+      PROCESS_TYPE: api
+      RUN_SEED: "true"
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:3000/health"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+      start_period: 60s
+
+  worker:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: travel-worker
+    restart: unless-stopped
+    environment:
+      <<: *app-env
+      PROCESS_TYPE: worker
+      RUN_SEED: "false"
+      SKIP_MIGRATE: "true"
+    command: ["node", "dist/worker.js"]
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+      api:
+        condition: service_healthy
+
+volumes:
+  postgres_data:
+  redis_data:
